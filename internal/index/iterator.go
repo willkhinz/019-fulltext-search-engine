@@ -74,16 +74,20 @@ func (it *PostingsIter) Advance(target uint32) bool {
 		return true
 	}
 	blocks := it.ent.blocks
-	lo := it.bi + 1
-	hi := len(blocks) - 1
 	nb := -1
-	for lo <= hi {
-		mid := (lo + hi) / 2
-		if blocks[mid].lastDoc >= target {
-			nb = mid
-			hi = mid - 1
-		} else {
-			lo = mid + 1
+	if it.bi >= 0 && it.bi < len(blocks) && blocks[it.bi].lastDoc >= target {
+		nb = it.bi
+	} else {
+		lo := it.bi + 1
+		hi := len(blocks) - 1
+		for lo <= hi {
+			mid := (lo + hi) / 2
+			if blocks[mid].lastDoc >= target {
+				nb = mid
+				hi = mid - 1
+			} else {
+				lo = mid + 1
+			}
 		}
 	}
 	if nb < 0 {
@@ -97,11 +101,9 @@ func (it *PostingsIter) Advance(target uint32) bool {
 			it.base = 0
 		}
 		it.loadBlock(nb)
-	} else if it.pi < 0 {
-		it.loadBlock(nb)
+		it.pi = -1
 	}
-	it.pi = -1
-	for i := range it.docs {
+	for i := it.pi + 1; i < len(it.docs); i++ {
 		if it.docs[i] >= target {
 			it.pi = i
 			it.valid = true

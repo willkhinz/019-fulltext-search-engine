@@ -109,5 +109,6 @@ func MergeSegments(victims []*Segment, schema *Schema) (*Segment, [][]uint32) {
 		}
 	}
 
+	out.initStats()
 	return out, survivors
 }

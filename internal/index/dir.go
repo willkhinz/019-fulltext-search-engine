@@ -308,19 +308,7 @@ func (ix *Index) Stats() CorpusStats {
 		st.BytesPostings += s.bytesPostings
 		st.BytesRawEstimate += s.bytesRawEstimate
 		for f := 0; f < nf; f++ {
-			var sum uint64
-			if del == 0 {
-				for _, v := range s.fieldLens[f] {
-					sum += uint64(v)
-				}
-			} else {
-				for d := uint32(0); d < raw; d++ {
-					if !s.IsDeleted(d) {
-						sum += uint64(s.fieldLens[f][d])
-					}
-				}
-			}
-			st.SumFieldLens[f] += sum
+			st.SumFieldLens[f] += s.SumFieldLen(FieldID(f))
 		}
 	}
 	for f := 0; f < nf; f++ {

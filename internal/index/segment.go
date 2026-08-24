@@ -16,8 +16,21 @@ type Segment struct {
 	facets           []*FacetData
 	tombs            Tombstones
 	deleted          atomic.Int32
+	sumLiveLens      []atomic.Int64
 	bytesPostings    int64
 	bytesRawEstimate int64
+}
+
+func (s *Segment) initStats() {
+	nf := len(s.fieldLens)
+	s.sumLiveLens = make([]atomic.Int64, nf)
+	for f := 0; f < nf; f++ {
+		var sum int64
+		for _, v := range s.fieldLens[f] {
+			sum += int64(v)
+		}
+		s.sumLiveLens[f].Store(sum)
+	}
 }
 
 type sealEncoder struct {
@@ -89,15 +102,27 @@ func (s *Segment) tombstone(doc uint32) bool {
 	}
 	s.tombs.Add(doc)
 	s.deleted.Add(1)
+	if s.sumLiveLens != nil {
+		for f := range s.sumLiveLens {
+			s.sumLiveLens[f].Add(-int64(s.fieldLens[f][doc]))
+		}
+	}
 	return true
 }
 
 func (s *Segment) FieldLen(f FieldID, doc uint32) uint32 { return s.fieldLens[f][doc] }
 
 func (s *Segment) SumFieldLen(f FieldID) uint64 {
+	if s.sumLiveLens != nil {
+		v := s.sumLiveLens[f].Load()
+		if v < 0 {
+			return 0
+		}
+		return uint64(v)
+	}
 	var sum uint64
-	for _, v := range s.fieldLens[f] {
-		sum += uint64(v)
+	for _, x := range s.fieldLens[f] {
+		sum += uint64(x)
 	}
 	return sum
 }

@@ -230,5 +230,6 @@ func (lb *liveBuffer) seal(schema *Schema) *Segment {
 		segs.facets[fi] = fd
 	}
 
+	segs.initStats()
 	return segs
 }
