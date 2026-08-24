@@ -282,7 +282,7 @@ func GenQuerySpec(rng *rand.Rand, gen *Generator, depth int) QSpec {
 	mkPhrase := func() QSpec {
 		n := 2 + rng.Intn(2)
 		topic := gen.topics[rng.Intn(len(gen.topics))]
-		start := rng.Intn(len(topic)-n+1)
+		start := rng.Intn(len(topic) - n + 1)
 		terms := make([]string, n)
 		for i := 0; i < n; i++ {
 			terms[i] = topic[start+i]

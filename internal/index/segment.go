@@ -144,3 +144,7 @@ func (s *Segment) BytesPostings() int64    { return s.bytesPostings }
 func (s *Segment) BytesRawEstimate() int64 { return s.bytesRawEstimate }
 
 func (te *TermEntry) DF() uint32 { return te.df }
+
+func (s *Segment) Terms(f FieldID) map[string]*TermEntry {
+	return s.fields[f]
+}
