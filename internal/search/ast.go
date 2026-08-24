@@ -22,9 +22,13 @@ func addTerm(out map[index.FieldID]map[string]struct{}, f index.FieldID, term st
 type TermNode struct {
 	Field index.FieldID
 	Term  string
+	Drop  bool
 }
 
 func (n *TermNode) collectTerms(out map[index.FieldID]map[string]struct{}) {
+	if n.Drop {
+		return
+	}
 	addTerm(out, n.Field, n.Term)
 }
 
@@ -67,6 +71,9 @@ func (n *MatchAllNode) collectTerms(out map[index.FieldID]map[string]struct{}) {
 func expandDefaults(n Node, schema *index.Schema) Node {
 	switch t := n.(type) {
 	case *TermNode:
+		if t.Drop {
+			return &MatchAllNode{}
+		}
 		if t.Field == noField {
 			return orAcross(schema, func(f index.FieldID) Node {
 				return &TermNode{Field: f, Term: t.Term}

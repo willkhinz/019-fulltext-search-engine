@@ -161,7 +161,9 @@ func (p *parser) parseOr(fld index.FieldID) (Node, error) {
 }
 
 func (p *parser) parseAnd(fld index.FieldID) (Node, error) {
-	kids := []Node{}
+	var positives []Node
+	var negatives []Node
+	explicitAnd := false
 	for {
 		t := p.peek()
 		if t.kind == pOr || t.kind == pRParen || t.kind == pEOF {
@@ -173,27 +175,42 @@ func (p *parser) parseAnd(fld index.FieldID) (Node, error) {
 			if err != nil {
 				return nil, err
 			}
-			kids = append(kids, &NotNode{Kid: kid})
+			negatives = append(negatives, kid)
 			continue
 		}
 		if t.kind == pAnd {
 			p.pos++
+			explicitAnd = true
 			continue
 		}
 		n, err := p.parseAtom(fld)
 		if err != nil {
 			return nil, err
 		}
-		kids = append(kids, n)
+		positives = append(positives, n)
 	}
-	switch len(kids) {
-	case 0:
-		return &MatchAllNode{}, nil
-	case 1:
-		return kids[0], nil
-	default:
+
+	buildCore := func() Node {
+		if len(positives) == 0 {
+			return &MatchAllNode{}
+		}
+		if len(positives) == 1 {
+			return positives[0]
+		}
+		if explicitAnd {
+			return &AndNode{Kids: positives}
+		}
+		return &OrNode{Kids: positives}
+	}
+
+	if len(negatives) > 0 {
+		kids := []Node{buildCore()}
+		for _, neg := range negatives {
+			kids = append(kids, &NotNode{Kid: neg})
+		}
 		return &AndNode{Kids: kids}, nil
 	}
+	return buildCore(), nil
 }
 
 func (p *parser) parseAtom(fld index.FieldID) (Node, error) {
@@ -253,7 +270,8 @@ func (p *parser) wordNode(w string, fld index.FieldID) Node {
 	if len(terms) == 0 {
 		return &MatchAllNode{}
 	}
-	return &TermNode{Field: fld, Term: terms[0]}
+	drop := len(terms) == 1 && analysis.IsStopWord(strings.ToLower(w))
+	return &TermNode{Field: fld, Term: terms[0], Drop: drop}
 }
 
 func analyzePhrase(a *analysis.Analyzer, text string) []string {
