@@ -50,10 +50,18 @@ type QSpec struct {
 	Kids []QSpec
 	Op   string
 
-	Field  string
-	Terms  []string
-	Slop   int
-	Negate bool
+	Field      string
+	Terms      []string
+	RenderTerm []string
+	Slop       int
+	Negate     bool
+}
+
+func (s QSpec) renderWords() []string {
+	if len(s.RenderTerm) > 0 {
+		return s.RenderTerm
+	}
+	return s.Terms
 }
 
 func (s QSpec) Render() string {
@@ -63,13 +71,13 @@ func (s QSpec) Render() string {
 		if s.Field != "" {
 			prefix = s.Field + ":"
 		}
-		return prefix + s.Terms[0]
+		return prefix + s.renderWords()[0]
 	case "phrase":
 		prefix := ""
 		if s.Field != "" {
 			prefix = s.Field + ":"
 		}
-		body := "\"" + strings.Join(s.Terms, " ") + "\""
+		body := "\"" + strings.Join(s.renderWords(), " ") + "\""
 		if s.Slop > 0 {
 			body += fmt.Sprintf("~%d", s.Slop)
 		}
@@ -123,6 +131,9 @@ func (o *Oracle) evalSpec(doc *OracleDoc, s QSpec, defaults []int) bool {
 	case "matchall":
 		return true
 	case "term":
+		if len(s.RenderTerm) == 1 && analysis.IsStopWord(strings.ToLower(s.RenderTerm[0])) {
+			return true
+		}
 		if s.Field == "" {
 			for _, f := range defaults {
 				if o.termIn(doc, f, s.Terms[0]) {
@@ -264,6 +275,15 @@ func oracleMinSpanWithin(lists [][]uint32, slop int) bool {
 
 var _ = fmt.Sprintf
 
+var specAnalyzer = analysis.NewAnalyzer(analysis.FieldConfig{Stem: true})
+
+func stemTerms(words []string) (stemmed []string) {
+	for _, tk := range specAnalyzer.Analyze(strings.Join(words, " ")) {
+		stemmed = append(stemmed, tk.Term)
+	}
+	return
+}
+
 func GenQuerySpec(rng *rand.Rand, gen *Generator, depth int) QSpec {
 	u := rng.Float64()
 	fieldScoped := rng.Float64() < 0.25
@@ -277,21 +297,21 @@ func GenQuerySpec(rng *rand.Rand, gen *Generator, depth int) QSpec {
 	}
 	mkTerm := func() QSpec {
 		raw := gen.QueryTerm()
-		return QSpec{Kind: "term", Field: field, Terms: []string{raw}}
+		return QSpec{Kind: "term", Field: field, Terms: stemTerms([]string{raw}), RenderTerm: []string{raw}}
 	}
 	mkPhrase := func() QSpec {
 		n := 2 + rng.Intn(2)
 		topic := gen.topics[rng.Intn(len(gen.topics))]
 		start := rng.Intn(len(topic) - n + 1)
-		terms := make([]string, n)
+		rawWords := make([]string, n)
 		for i := 0; i < n; i++ {
-			terms[i] = topic[start+i]
+			rawWords[i] = variant(topic[start+i], rng)
 		}
 		slop := 0
 		if rng.Float64() < 0.4 {
 			slop = 1 + rng.Intn(3)
 		}
-		return QSpec{Kind: "phrase", Field: field, Terms: terms, Slop: slop}
+		return QSpec{Kind: "phrase", Field: field, Terms: stemTerms(rawWords), RenderTerm: rawWords, Slop: slop}
 	}
 
 	switch {
@@ -314,8 +334,9 @@ func GenQuerySpec(rng *rand.Rand, gen *Generator, depth int) QSpec {
 	case u < 0.85 && depth < 3:
 		return QSpec{Kind: "not", Kids: []QSpec{genChild(rng, gen, depth+1)}}
 	case u < 0.95 && depth < 3:
+		raw := gen.QueryTerm()
 		kids := []QSpec{
-			QSpec{Kind: "term", Field: "", Terms: []string{gen.QueryTerm()}},
+			QSpec{Kind: "term", Field: "", Terms: stemTerms([]string{raw}), RenderTerm: []string{raw}},
 			genChild(rng, gen, depth+1),
 		}
 		return QSpec{Kind: "and", Kids: kids}

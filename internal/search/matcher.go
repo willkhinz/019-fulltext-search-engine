@@ -68,7 +68,7 @@ func newAndIter(kids []Node, ec *evalCtx) index.DocIterator {
 		if len(negative) == 0 {
 			return all
 		}
-			d := index.NewDiffIter(all, negative[0])
+		d := index.NewDiffIter(all, negative[0])
 		for _, neg := range negative[1:] {
 			d = index.NewDiffIter(d, neg)
 		}
@@ -141,7 +141,7 @@ func (a *andFilterIter) Positions() []uint32 { return nil }
 type orHeap []*iterWrap
 
 type iterWrap struct {
-	it  index.DocIterator
+	it index.DocIterator
 }
 
 func (h orHeap) Len() int            { return len(h) }
@@ -202,21 +202,17 @@ func (o *orMerge) Next() bool {
 func (o *orMerge) Doc() uint32 { return o.cur }
 func (o *orMerge) TF() uint32  { return 0 }
 func (o *orMerge) Advance(target uint32) bool {
-	for i := 0; i < o.h.Len(); {
-		t := (*o.h)[i]
-		if t.it.Doc() >= target {
-			i++
-			continue
-		}
-		if t.it.Advance(target) {
-			i++
-		} else {
-			heap.Remove(o.h, i)
+	alive := (*o.h)[:0]
+	for _, t := range *o.h {
+		if t.it.Doc() >= target || t.it.Advance(target) {
+			alive = append(alive, t)
 		}
 	}
+	*o.h = alive
 	if o.h.Len() == 0 {
 		return false
 	}
+	heap.Init(o.h)
 	if o.started && o.cur >= target {
 		return true
 	}
@@ -224,15 +220,17 @@ func (o *orMerge) Advance(target uint32) bool {
 	o.started = true
 	return true
 }
+
 func (o *orMerge) Positions() []uint32 { return nil }
 
 type phraseIter struct {
-	pn      *PhraseNode
-	ec      *evalCtx
-	docs    []index.DocIterator
-	started bool
-	cur     uint32
-	ok      bool
+	pn        *PhraseNode
+	ec        *evalCtx
+	docs      []index.DocIterator
+	started   bool
+	exhausted bool
+	cur       uint32
+	ok        bool
 }
 
 func newPhraseIter(pn *PhraseNode, ec *evalCtx) index.DocIterator {
@@ -252,9 +250,13 @@ func newPhraseIter(pn *PhraseNode, ec *evalCtx) index.DocIterator {
 }
 
 func (p *phraseIter) Next() bool {
+	if p.exhausted {
+		return false
+	}
 	p.started = true
 	for _, it := range p.docs {
 		if !it.Next() {
+			p.exhausted = true
 			return false
 		}
 	}
@@ -277,7 +279,18 @@ func (p *phraseIter) alignAndVerify() bool {
 			}
 		}
 		if !alignOK {
+			p.exhausted = true
 			return false
+		}
+		allEqual := true
+		for _, it := range p.docs {
+			if it.Doc() != maxDoc {
+				allEqual = false
+				break
+			}
+		}
+		if !allEqual {
+			continue
 		}
 		if p.verifyPositions() {
 			p.cur = maxDoc
@@ -285,6 +298,7 @@ func (p *phraseIter) alignAndVerify() bool {
 		}
 		for _, it := range p.docs {
 			if !it.Next() {
+				p.exhausted = true
 				return false
 			}
 		}
@@ -309,12 +323,16 @@ func (p *phraseIter) verifyPositions() bool {
 func (p *phraseIter) Doc() uint32 { return p.cur }
 func (p *phraseIter) TF() uint32  { return 1 }
 func (p *phraseIter) Advance(target uint32) bool {
+	if p.exhausted {
+		return false
+	}
 	if p.started && p.cur >= target {
 		return true
 	}
 	p.started = true
 	for _, it := range p.docs {
 		if !it.Advance(target) {
+			p.exhausted = true
 			return false
 		}
 	}
@@ -403,4 +421,12 @@ func minSpanWithin(lists [][]uint32, slop int) bool {
 		}
 	}
 	return false
+}
+
+func ExpandDefaultsForProbe(n Node, schema *index.Schema) Node { return expandDefaults(n, schema) }
+
+type EvalCtxForProbe struct{ Seg *index.Segment }
+
+func EvaluateForProbe(n Node, ec *EvalCtxForProbe) index.DocIterator {
+	return evaluate(n, &evalCtx{seg: ec.Seg})
 }

@@ -327,3 +327,9 @@ func (ix *Index) Close() {
 	close(ix.stopCh)
 	ix.wg.Wait()
 }
+
+func (ix *Index) Flush() {
+	if ix.currentLive().searchableSize() > 0 {
+		ix.sealLive()
+	}
+}
